@@ -1,0 +1,13 @@
+{
+  "appId": "pk.melto.app",
+  "appName": "Melto",
+  "webDir": "www",
+  "backgroundColor": "#120d0b",
+  "server": {
+    "url": "https://musman550.github.io/melto-site/?app=android",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": ["musman550.github.io", "melto.pk", "*.melto.pk"]
+  },
+  "android": { "allowMixedContent": false, "backgroundColor": "#120d0b" }
+}
