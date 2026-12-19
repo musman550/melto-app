@@ -1,0 +1,69 @@
+name: Build Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (for example v1.0.0)"
+        required: true
+        default: "v1.0.0"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Prepare signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/melto.p12"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/melto.p12" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_PATH" ]; then TASK=assembleRelease; OUT=app/build/outputs/apk/release/app-release.apk; else TASK=assembleDebug; OUT=app/build/outputs/apk/debug/app-debug.apk; fi
+          set +e
+          ./gradlew --no-daemon --console=plain "$TASK" 2>&1 | tee ../build.log
+          CODE=${PIPESTATUS[0]}
+          set -e
+          if [ "$CODE" -ne 0 ]; then
+            echo "::error title=Gradle failed::$(grep -E 'error|Error|FAILED|What went wrong|Could not|not found' -A3 ../build.log | tail -n 30 | sed ':a;N;$!ba;s/\n/%0A/g')"
+            exit "$CODE"
+          fi
+          cp "$OUT" ../Melto.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Melto-apk
+          path: Melto.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.version || github.ref_name }}
+          name: Melto ${{ github.event.inputs.version || github.ref_name }}
+          files: Melto.apk
+          generate_release_notes: true
